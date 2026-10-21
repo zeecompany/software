@@ -4968,6 +4968,77 @@ def main() -> int:
     _bk = cdb.backup(note="test")
     check(Path(_bk).exists(), "the cable module backs itself up")
 
+    # ------------------------------------------------ Site Model Office
+    section("Site Model Office — portacabin setups, register, dispatch, pictures")
+    import aurco.core.site_office as SO
+    check("Site Model Office" in _cfg.SUBFOLDERS,
+          "Site Model Office has its own folder in the storage root")
+    _sdb = SO.get_db(db.current_user)
+    check(SO.setup_materials(_sdb, None) == SO.DEFAULT_MATERIALS,
+          "the screenshot material list is seeded as the standard setup")
+    check(SO.load_example(_sdb) == 6, "the screenshot example loads its six cabin rows")
+    check(SO.load_example(_sdb) == 0, "loading the example twice adds nothing")
+    _dash = SO.dashboard_data(_sdb)
+    check(_dash["total_units"] == 7 and _dash["records"] == 6,
+          "example cabins count units (the 2 Toilets row = 7 portacabins)")
+    check(_dash["material_totals"].get("Split AC 1 TON") == 4
+          and _dash["material_totals"].get("Stools") == 50
+          and _dash["material_totals"].get("Visitors chairs") == 4
+          and _dash["material_totals"].get("Window AC") == 4,
+          "material totals match the screenshot Total row (x units)")
+    _t, _cols, _rows = SO.matrix_report(_sdb)
+    check(_rows[-1][1] == "Total" and "Split AC 1 TON" in _cols,
+          "the wide matrix report carries the sheet columns and a Total row")
+    _sid2 = SO.save_setup(_sdb, "Toilet Block Setup", ["WC", "Wash Basin", "Window AC"])
+    _cid = SO.save_cabin(_sdb, {"name": "1 Toilet block (06 MTR)", "setup_id": _sid2,
+                                "status": SO.ST_PREP, "built_date": SO.today()},
+                         items={"WC": 2, "Wash Basin": 2})
+    check(SO.cabin_items(_sdb, _cid) == {"WC": 2.0, "Wash Basin": 2.0},
+          "a cabin on a custom setup keeps its own material list")
+    check((SO.get_cabin(_sdb, _cid) or {}).get("size_text") == "06 MTR",
+          "size is read from the cabin name")
+    SO.save_cabin(_sdb, {"name": "1 Toilet block (06 MTR)", "setup_id": _sid2,
+                         "status": SO.ST_READY}, cabin_id=_cid,
+                  items={"WC": 3, "Wash Basin": 2})
+    check(SO.cabin_items(_sdb, _cid)["WC"] == 3.0,
+          "editing a cabin replaces its fitted material")
+    SO.send_cabin(_sdb, _cid, "Jafura Site", SO.today(), "Mr. Habib")
+    _sent = SO.get_cabin(_sdb, _cid) or {}
+    check(_sent.get("status") == SO.ST_SENT and _sent.get("current_site") == "Jafura Site"
+          and _sent.get("received_by") == "Mr. Habib",
+          "Send to Site records site, date, receiver and status")
+    check(any(m["action"] == "Sent to Site" and m["to_site"] == "Jafura Site"
+              for m in SO.list_movements(_sdb, _cid)),
+          "the dispatch is written to the movement track")
+    _pic = Path("/tmp/aurco_smo_test.png")
+    from PySide6.QtGui import QPixmap as _QP
+    _QP(24, 24).save(str(_pic))
+    SO.add_photo(_sdb, _cid, _pic, "front view")
+    check(len(SO.list_photos(_sdb, _cid)) == 1
+          and Path(SO.list_photos(_sdb, _cid)[0]["path"]).exists(),
+          "a cabin picture is filed under the module Photos folder")
+    _hdr = ["Container Details", "Split AC 1 TON", "Stools", "Remarks"]
+    _ins, _sk, _isid = SO.import_wide_sheet(
+        _sdb, _hdr, [["1 Prayer room (12 MTR)", 1, 10, "near gate"],
+                     ["Total", 1, 10, ""]], "Prayer Room Setup")
+    check(_ins == 1 and _sk == 1 and "Stools" in SO.setup_materials(_sdb, _isid),
+          "the wide sheet imports as cabins + a material setup, Total row skipped")
+    _t2, _c2, _r2 = SO.build_report(_sdb, "Cabins Sent to Sites")
+    check(any(r[0] == _sent["cabin_no"] for r in _r2),
+          "the dispatch report lists the sent cabin")
+    _spage = win.page_site_office
+    _spage.refresh_all()
+    check([_spage.tabs.tabText(i) for i in range(_spage.tabs.count())] ==
+          ["📊 Dashboard", "🏢 Portacabin Register", "🧰 Material Setups",
+           "🚚 Dispatch && Movements", "⬆ Import Sheet", "📈 Reports"],
+          "Site Model Office page has dashboard, register, setups, dispatch, import and reports tabs")
+    check(len(_spage.cards) == 8 and _spage.t_reg.rowCount() >= 8,
+          "the Site Model Office dashboard tiles and wide register fill")
+    check(_spage.t_setups.rowCount() >= 3, "all material setups are listed and editable")
+    _xls = D.export_excel(db, *_t and ("Site Model Office — Portacabin Material Matrix",
+                                       _cols, _rows))
+    check(Path(_xls).exists(), "the portacabin matrix exports to Excel")
+
     print("\n" + "=" * 60)
     if FAILURES:
         print(f"FAILED {len(FAILURES)} / {PASSES + len(FAILURES)} checks:")

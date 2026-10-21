@@ -1,6 +1,6 @@
 # AURCO INVENTORY MANAGER — User & Build Guide
 
-**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.25
+**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.26
 **Platform:** Windows Desktop (.EXE) · offline · local-first · SQLite
 
 ---
@@ -521,6 +521,43 @@ stock value · audit trail. All with PDF, Excel, CSV, print and share.
 > does not include it.
 
 ---
+
+## 3h. Site Model Office (Ctrl+Shift+S)
+
+A separate register for preparing **portacabins (containers)** for sites.
+It keeps its own database under `Site Model Office/` and never touches stock.
+
+### Material setups — the material needed to prepare a container
+A **setup** is an editable material list. The seeded **Standard Portacabin
+Setup** is the site sheet itself: Split AC 1 TON, Split AC 1.5 TON, Window AC,
+Stools, Chair without headrest, Chair with Headrest, Tables, Side tables,
+Meeting Room Table and Visitors chairs. On the **Material Setups** tab you can
+add, rename or remove materials, and create as many other setups as you need —
+one per cabin type, project or client ("for others material list we can set
+accordingly"). The setup becomes the columns of the sheet and the quantity
+grid on every cabin.
+
+### Portacabin register — how many made, how many sent
+Every cabin record keeps: cabin number (auto `SMO-YYYY-…`), Container
+Details (e.g. `1 Managers office (12 MTR)`), units, **size** (read from the
+name or picked), purpose/type, status (In Preparation, Ready, In Stock,
+**Sent to Site**, At Site, Under Maintenance, Returned, Disposed), current
+site, project, built/prepared date, sent date, received by, prepared by,
+remarks, the **material fitted** (quantity per material), and **pictures**
+of the cabin filed under `Site Model Office/Photos/<cabin no>/`.
+**🚚 Send to Site** records the destination, date and receiver and writes
+the movement track automatically.
+
+### Dashboard, import and export
+The dashboard shows portacabins made, ready/in stock, sent, at site, in
+preparation, sites served, material fitted totals (by status / size / site /
+material) and recent movements. The register is the wide sheet itself and
+exports to **Excel, PDF, CSV or Print** with a Total row. **Import Excel /
+CSV** reads that same wide sheet back — columns become a material setup and
+each row becomes a cabin — and **Load Screenshot Example** loads the seven
+cabins of the reference sheet with their exact quantities. Reports include
+the material matrix, the cabin register, material summary, cabins sent to
+sites and the movement/dispatch track, all exportable.
 
 ## 3g. Employee PPE Register (Ctrl+Shift+E)
 

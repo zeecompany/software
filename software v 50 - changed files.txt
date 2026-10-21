@@ -1,0 +1,15 @@
+AURCO Inventory Manager v2.28.26 — changed files (software v 50)
+================================================================
+NEW
+  AurcoInventoryManager/aurco/core/site_office.py        Site Model Office backend (setups, cabins, dispatch, photos, import/export)
+  AurcoInventoryManager/aurco/ui/site_office_page.py     Site Model Office page (Dashboard / Register / Setups / Dispatch / Import / Reports)
+  AurcoInventoryManager/release_notes_v2.28.26.md
+
+CHANGED
+  AurcoInventoryManager/aurco/ui/main_window.py          Nav entry "Site Model Office" Ctrl+Shift+S + page wiring
+  AurcoInventoryManager/aurco/core/config.py             Version 2.28.26 + "Site Model Office" storage folder
+  AurcoInventoryManager/aurco/ui/user_manual.py          Manual section for Site Model Office
+  AurcoInventoryManager/docs/USER_GUIDE.md               Guide section 3h + version
+  AurcoInventoryManager/packaging/installer.iss          Version 2.28.26
+  AurcoInventoryManager/packaging/version_info.txt       Version 2.28.26.0
+  AurcoInventoryManager/tests/run_tests.py               19 new checks (ALL 1450 CHECKS PASSED)

@@ -544,6 +544,32 @@ DN number in the Evidence column is kept as the reference.</p>
 <p><b>Backups:</b> the Backup button copies the database. The photographs live in
 the Evidence folder — copy that folder too for a complete archive.</p>
 """),
+    ("Site Model Office", """
+<h2>Site Model Office</h2>
+<p><b>Ctrl+Shift+S.</b> Portacabin (container) preparation for sites — its own
+register, no stock effect.</p>
+<h3>Material setups</h3>
+<p>A <b>setup</b> is the editable list of material needed to prepare a cabin.
+The seeded <b>Standard Portacabin Setup</b> is the site sheet: Split AC 1 TON,
+Split AC 1.5 TON, Window AC, Stools, Chair without headrest, Chair with
+Headrest, Tables, Side tables, Meeting Room Table, Visitors chairs. Add,
+rename or remove materials, and create other setups for other cabin types or
+projects — the list becomes the columns of the sheet and the quantity grid on
+every cabin.</p>
+<h3>Portacabin register</h3>
+<p>Each cabin keeps its number, Container Details, units, <b>size</b> (06 MTR,
+12 MTR...), purpose, status, current site, project, built and sent dates,
+receiver, preparer, remarks, the material fitted and <b>pictures</b>.
+<b>Send to Site</b> records where it went, when and who received it; every
+send, move and return lands in the <b>Dispatch &amp; Movements</b> track.</p>
+<h3>Dashboard, import &amp; export</h3>
+<p>The dashboard counts cabins made, ready, sent and at site, with material
+totals by status, size, site and material. Export the wide sheet or any
+report to <b>Excel, PDF, CSV or Print</b>. <b>Import Excel / CSV</b> reads the
+wide sheet back (columns become a setup, rows become cabins), and
+<b>Load Screenshot Example</b> loads the reference sheet's seven cabins with
+their exact quantities.</p>
+"""),
     ("Employee PPE Register", """
 <h2>Employee PPE Register</h2>
 <p><b>Ctrl+Shift+E.</b> A separate register for <b>shoes, blankets, FRCs and

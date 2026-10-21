@@ -32,6 +32,7 @@ from .surveyor_tools_page import AnalyticsPage
 from .general_dn import GeneralDNPage
 from .issuance_page import IssuancePage
 from .employee_ppe_page import EmployeePPEPage
+from .site_office_page import SiteOfficePage
 from .employees_page import EmployeesPage
 from .library_page import LibraryPage
 from .documents_page import AuditPage, DocumentsPage, HistoryPage, SearchPage
@@ -77,6 +78,7 @@ NAV = [
     ("General DN Maker", "🧾", "Ctrl+G"),
     ("Company Issuance", "🏢", "Ctrl+Shift+O"),
     ("Employee PPE Register", "🦺", "Ctrl+Shift+E"),
+    ("Site Model Office", "🏗", "Ctrl+Shift+S"),
     ("Employee Master", "👥", "Ctrl+Shift+M"),
     ("SYSTEM", None, None),
     ("Settings", "⚙", "Ctrl+,"),
@@ -300,6 +302,7 @@ class MainWindow(QMainWindow):
         self.page_gdn = GeneralDNPage(db)
         self.page_issuance = IssuancePage(db)
         self.page_ppe = EmployeePPEPage(db)
+        self.page_site_office = SiteOfficePage(db)
         self.page_employees = EmployeesPage(db)
         self.page_library = LibraryPage(db)
         self.page_settings = SettingsPage(db, self.session)
@@ -321,6 +324,7 @@ class MainWindow(QMainWindow):
                            ("General DN Maker", self.page_gdn),
                            ("Company Issuance", self.page_issuance),
                            ("Employee PPE Register", self.page_ppe),
+                           ("Site Model Office", self.page_site_office),
                            ("Employee Master", self.page_employees),
                            ("Settings", self.page_settings)):
             self.pages[name] = page
@@ -337,6 +341,7 @@ class MainWindow(QMainWindow):
         self.page_material.dataChanged.connect(self.refresh_all)
         self.page_workspace.dataChanged.connect(self.refresh_all)
         self.page_ppe.dataChanged.connect(self.refresh_all)
+        self.page_site_office.dataChanged.connect(self.refresh_all)
         self.page_employees.dataChanged.connect(self.refresh_all)
         self.page_bulk.requestDN.connect(self._bulk_to_dn)
         self.page_docs.editDraft.connect(self._edit_draft)
@@ -358,7 +363,7 @@ class MainWindow(QMainWindow):
         sb.addPermanentWidget(QLabel(f" AURCO Inventory Manager v{config.APP_VERSION} | "
                                      f"Created by {config.CREATED_BY} "))
 
-        # ---- global l shortcuts
+        # ---- global shortcuts
         QShortcut(QKeySequence("F5"), self, activated=self.refresh_all)
         QShortcut(QKeySequence("Ctrl+Shift+I"), self,
                   activated=lambda: self._quick("Item Master", "new"))
@@ -447,6 +452,9 @@ class MainWindow(QMainWindow):
                                 "of issue and return",
             "Employee PPE Register": "Shoes, blankets, FRCs and coveralls issued to employees, "
                                      "with employee-code tracking and Delivery Note sync",
+            "Site Model Office": "Portacabin (container) preparation — material setups, "
+                                 "cabins made and sent to sites, sizes, pictures, "
+                                 "dispatch track, Excel / PDF import & export",
             "Employee Master": "Central employee list with employee ID, Iqama, designation, department, project and location",
             "Settings": "Company, storage, alerts, numbering, users and backup",
         }

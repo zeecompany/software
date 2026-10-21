@@ -17,7 +17,7 @@ APP_NAME = "AURCO Inventory Manager"
 APP_SHORT = "AurcoInventoryManager"
 BRAND = "AURCO"
 CREATED_BY = "Zain Shami"
-APP_VERSION = "2.28.25"
+APP_VERSION = "2.28.26"
 
 # Sub-folders automatically created inside the storage root.
 SUBFOLDERS = [
@@ -42,6 +42,7 @@ SUBFOLDERS = [
     "Admin Station",
     "Company Issuance",
     "Employee PPE Register",
+    "Site Model Office",
     "Instrument Station",
     "Cable Records",
     "Labels",
