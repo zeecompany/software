@@ -5077,6 +5077,75 @@ def main() -> int:
     check(_selected_id in {l["id"] for l in _lines}, "ready selection resolves to the selected line ID")
 
 
+    # ------------------------------------------- PR Available Stock editing
+    section("PR Available Stock editing and reservation safety")
+    from aurco.ui.material_page import MaterialPage as _StockPage
+    from PySide6.QtWidgets import QInputDialog as _Input
+    _rroot, _rdb = fresh("PR_AVAILABLE")
+    _iid = S.save_item(_rdb, {"code": "PA-1", "description": "PR availability item",
+                              "uom": "PCS", "opening_balance": 20})
+    def _new_req(pr):
+        no = M.save_request(_rdb, {"project_id": pr}, M.enrich(_rdb, [
+            {"item_code": "PA-1", "description": "PR availability item", "uom": "PCS", "qty": 10}]))
+        mid = _rdb.scalar("SELECT id FROM material_requests WHERE mr_no=?", (no,))
+        return no, mid, M.request_lines(_rdb, mid)[0]["id"]
+    _n1, _mid1, _lid1 = _new_req("A")
+    _n2, _mid2, _lid2 = _new_req("B")
+    M.set_prepared(_rdb, _lid2, 4)
+    check(_rdb.scalar("SELECT status FROM mr_lines WHERE id=?", (_lid2,)) == M.PARTIAL_MARKED
+          and M.reserved_qty(_rdb, _iid) == 4 and S.reserved_for(_rdb, _iid) == 4,
+          "partially marked items remain reserved for other requests")
+    _snap = M.pr_stock_snapshot(_rdb, _lid1)
+    check(_snap["available"] == 16 and _snap["other_reserved"] == 4,
+          "availability excludes the other PR's reservation")
+    _adj = M.update_pr_available_stock(_rdb, _lid1, 8, "Count correction", _snap)
+    check(_adj and _rdb.scalar("SELECT balance FROM items WHERE id=?", (_iid,)) == 12
+          and M.request_lines(_rdb, _mid1)[0]["available"] == 8,
+          "setting Available Stock posts the correct on-hand balance while preserving reservations")
+    check(_rdb.scalar("SELECT count(*) FROM stock_ledger WHERE doc_no=? AND txn_type='ADJUSTMENT'", (_adj,)) == 1,
+          "stock change has a normal adjustment ledger record")
+    _stale = M.pr_stock_snapshot(_rdb, _lid1)
+    S.post_receipt(_rdb, S.DocHeader(doc_type="GRN"), [S.Line(item_id=_iid, qty=2)])
+    try:
+        M.update_pr_available_stock(_rdb, _lid1, 3, "stale edit", _stale)
+        _blocked = False
+    except S.StockError:
+        _blocked = True
+    check(_blocked and _rdb.scalar("SELECT balance FROM items WHERE id=?", (_iid,)) == 14,
+          "a stale edit cannot overwrite a later stock receipt")
+    _own = M.pr_stock_snapshot(_rdb, _lid2)
+    try:
+        M.update_pr_available_stock(_rdb, _lid2, 3, "count", _own)
+        _blocked = False
+    except S.StockError:
+        _blocked = True
+    check(_blocked and _rdb.scalar("SELECT balance FROM items WHERE id=?", (_iid,)) == 14,
+          "cannot reduce availability below the line's prepared quantity")
+    _p = _StockPage(_rdb)
+    _p.tabs.setCurrentIndex(1)
+    for _row in range(_p.t_req.rowCount()):
+        if _p.t_req.item(_row, 0).text() == _n1:
+            _p.t_req.selectRow(_row)
+            break
+    _p._load_lines(force=True)
+    check(_p.t_lines.horizontalHeaderItem(6).text() == "Available Stock"
+          and bool(_p.t_lines.item(0, 6).flags() & Qt.ItemIsEditable)
+          and not bool(_p.t_lines.item(0, 5).flags() & Qt.ItemIsEditable),
+          "Available Stock is the editable request-line field")
+    _original_get_text = _Input.getText
+    _Input.getText = staticmethod(lambda *args, **kwargs: ("Counted on shelf", True))
+    try:
+        _p.t_lines.item(0, 6).setText("7")
+    finally:
+        _Input.getText = _original_get_text
+    check(M.request_lines(_rdb, _mid1)[0]["available"] == 7
+          and _rdb.scalar("SELECT balance FROM items WHERE id=?", (_iid,)) == 11,
+          "editing the field updates live availability through the stock ledger")
+    _p.t_lines.item(0, 6).setText("not a number")
+    check(_rdb.scalar("SELECT balance FROM items WHERE id=?", (_iid,)) == 11,
+          "invalid field input is rejected without changing stock")
+
+
     print("\n" + "=" * 60)
     if FAILURES:
         print(f"FAILED {len(FAILURES)} / {PASSES + len(FAILURES)} checks:")

@@ -148,6 +148,14 @@ correctly and the ledger stays reconcilable.</p>
 rather than creating a duplicate, and never overwrites that item's stock. The
 dialog warns you before you save.</p>
 
+<h3>Edit Available Stock against a PR item</h3>
+<p>In Requests &amp; Preparation, double-click a linked line's <b>Available Stock</b>
+cell, enter the quantity available to that line, give a reason and confirm. This posts an
+audited adjustment to the shared item stock, affecting all requests. Other requests'
+reservations are preserved; availability cannot be set below this line's prepared quantity.
+The user must have permission to post stock adjustments. Use Receive Stock for newly
+received goods instead of a correction.</p>
+
 <h3>Receive stock from a request</h3>
 <p>In Requests &amp; Preparation, select linked item lines and press <b>Receive Stock</b>.
 Enter the quantities physically received and optional cost, supplier, warehouse and receiver.

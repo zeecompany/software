@@ -18,6 +18,7 @@ from __future__ import annotations
 import csv
 import datetime as _dt
 import io
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Sequence
@@ -176,7 +177,7 @@ def reserved_qty(db: Database, item_id: int, exclude_mr_id: int | None = None) -
     """Qty already prepared for other open requests but not yet delivered."""
     sql = """SELECT COALESCE(SUM(MAX(l.qty_prepared - l.qty_delivered, 0)), 0)
              FROM mr_lines l JOIN material_requests m ON m.id = l.mr_id
-             WHERE l.item_id = ? AND l.status IN ('Preparing','Ready','Partially Delivered')
+             WHERE l.item_id = ? AND l.status IN ('Preparing','Partial Marked','Ready','Partially Delivered')
                AND m.status <> 'Cancelled'"""
     p: list[Any] = [item_id]
     if exclude_mr_id:
@@ -381,7 +382,7 @@ def set_prepared(db: Database, line_id: int, qty: float, remarks: str = "") -> N
     if ln["item_id"]:
         a = availability(db, ln["item_id"], exclude_mr_id=ln["mr_id"])
         own = float(db.scalar("""SELECT COALESCE(SUM(MAX(qty_prepared-qty_delivered,0)),0)
-                                 FROM mr_lines WHERE mr_id=? AND item_id=? AND id<>?""",
+                                 FROM mr_lines WHERE mr_id=? AND item_id=? AND id<>? AND status <> 'Cancelled'""",
                               (ln["mr_id"], ln["item_id"], line_id)) or 0)
         ceiling = a["available"] - own
         if qty - float(ln["qty_delivered"]) > ceiling + 1e-9 and \
@@ -415,7 +416,7 @@ def prepare_all_available(db: Database, mr_id: int) -> int:
             continue
         a = availability(db, ln["item_id"], exclude_mr_id=mr_id)
         own = float(db.scalar("""SELECT COALESCE(SUM(MAX(qty_prepared-qty_delivered,0)),0)
-                                 FROM mr_lines WHERE mr_id=? AND item_id=? AND id<>?""",
+                                 FROM mr_lines WHERE mr_id=? AND item_id=? AND id<>? AND status <> 'Cancelled'""",
                               (mr_id, ln["item_id"], ln["id"])) or 0)
         can = max(0.0, min(float(ln["qty_requested"]), a["available"] - own))
         if can > 0:
@@ -478,7 +479,7 @@ def process_lines(db: Database, line_ids: list[int]) -> dict:
         a = availability(db, ln["item_id"], exclude_mr_id=ln["mr_id"])
         own = float(db.scalar(
             """SELECT COALESCE(SUM(MAX(qty_prepared-qty_delivered,0)),0)
-                 FROM mr_lines WHERE mr_id=? AND item_id=? AND id<>?""",
+                 FROM mr_lines WHERE mr_id=? AND item_id=? AND id<>? AND status <> 'Cancelled'""",
             (ln["mr_id"], ln["item_id"], lid)) or 0)
         can = max(0.0, min(outstanding, a["available"] - own))
         if can <= 1e-9:
@@ -728,7 +729,7 @@ def open_request_lines(db: Database, text: str = "", project: str = "", mr_no: s
             a = availability(db, row["item_id"], exclude_mr_id=row["mr_id"])
             own = float(db.scalar(
                 """SELECT COALESCE(SUM(MAX(qty_prepared-qty_delivered,0)),0) FROM mr_lines
-                   WHERE mr_id=? AND item_id=? AND id<>?""",
+                   WHERE mr_id=? AND item_id=? AND id<>? AND status <> 'Cancelled'""",
                 (row["mr_id"], row["item_id"], row["id"])) or 0)
             row["on_hand"] = a["on_hand"]
             row["reserved"] = a["reserved"] + own
@@ -926,7 +927,7 @@ def request_lines(db: Database, mr_id: int, live: bool = True) -> list[dict]:
             a = availability(db, r["item_id"], exclude_mr_id=mr_id)
             own = float(db.scalar(
                 """SELECT COALESCE(SUM(MAX(qty_prepared-qty_delivered,0)),0) FROM mr_lines
-                   WHERE mr_id=? AND item_id=? AND id<>?""",
+                   WHERE mr_id=? AND item_id=? AND id<>? AND status <> 'Cancelled'""",
                 (mr_id, r["item_id"], r["id"])) or 0)
             r.update({"on_hand": a["on_hand"], "reserved": a["reserved"] + own,
                       "available": max(0.0, a["available"] - own)})
@@ -946,6 +947,72 @@ def request_lines(db: Database, mr_id: int, live: bool = True) -> list[dict]:
                       "warehouse": "", "location": "", "rack": "", "unit_cost": 0.0,
                       "stock_status": ""})
     return rows
+
+
+
+def pr_stock_snapshot(db: Database, line_id: int) -> dict:
+    """Current PR-line availability and reservations; never a separate stock balance."""
+    line = db.one("""SELECT l.*, m.status AS mr_status, m.mr_no FROM mr_lines l
+                     JOIN material_requests m ON m.id=l.mr_id WHERE l.id=?""", (line_id,))
+    if not line or not line["item_id"]:
+        raise S.StockError("Link the request line to an Item Master item first.")
+    if line["status"] == CANCELLED or line["mr_status"] == CANCELLED:
+        raise S.StockError("Restore the cancelled request or line first.")
+    item = db.one("SELECT * FROM items WHERE id=?", (line["item_id"],))
+    if not item:
+        raise S.StockError("Linked item no longer exists.")
+    other_mrs = reserved_qty(db, line["item_id"], line["mr_id"])
+    other_lines = float(db.scalar("""SELECT COALESCE(SUM(MAX(qty_prepared-qty_delivered,0)),0)
+        FROM mr_lines WHERE mr_id=? AND item_id=? AND id<>? AND status <> 'Cancelled'""",
+        (line["mr_id"], line["item_id"], line_id)) or 0)
+    other = other_mrs + other_lines
+    own = max(0.0, float(line["qty_prepared"] or 0) - float(line["qty_delivered"] or 0))
+    on_hand = float(item["balance"] or 0)
+    return {"line_id": line_id, "item_id": line["item_id"], "code": item["code"],
+            "mr_no": line["mr_no"], "warehouse": item["warehouse"] or "",
+            "on_hand": on_hand, "other_reserved": other, "own_reserved": own,
+            "available": max(0.0, on_hand - other)}
+
+
+def update_pr_available_stock(db: Database, line_id: int, available: float,
+                              reason: str, expected: dict) -> str | None:
+    """Set line availability through a reasoned ADJ, preserving reservations.
+
+    Recheck stock and reservations while holding the write lock; a stale edit is
+    rejected rather than overwriting another operator's receipt or preparation.
+    """
+    try:
+        available = float(available)
+    except (TypeError, ValueError):
+        raise S.StockError("Enter a valid non-negative available stock quantity.")
+    if not math.isfinite(available) or available < 0 or available > 1e9:
+        raise S.StockError("Enter a valid non-negative available stock quantity.")
+    if not str(reason or "").strip():
+        raise S.StockError("A reason is required for the stock adjustment.")
+    if db.conn.in_transaction:
+        raise S.StockError("Finish the current database operation before adjusting stock.")
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        current = pr_stock_snapshot(db, line_id)
+        for key in ("item_id", "on_hand", "other_reserved", "own_reserved"):
+            if current[key] != expected.get(key):
+                raise S.StockError("Stock or reservations changed while editing. Refresh and try again.")
+        if available + 1e-9 < current["own_reserved"]:
+            raise S.StockError(f"This line already has {current['own_reserved']:g} prepared. "
+                               "Unprepare it first before reducing availability below that amount.")
+        new_balance = available + current["other_reserved"]
+        delta = new_balance - current["on_hand"]
+        if abs(delta) < 1e-9:
+            db.rollback()
+            return None
+        header = S.DocHeader(doc_type="ADJ", reason=reason.strip(),
+                             warehouse=current["warehouse"], reference=current["mr_no"],
+                             remarks=f"Available Stock updated from {current['mr_no']}")
+        return S.post_adjustment(db, header, [S.Line(item_id=current["item_id"], qty=delta,
+                                remarks=f"PR/MR line {line_id}: {current['mr_no']}")])
+    except Exception:
+        db.rollback()
+        raise
 
 
 def link_item(db: Database, line_id: int, item_id: int) -> None:

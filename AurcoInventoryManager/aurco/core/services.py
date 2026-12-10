@@ -734,7 +734,7 @@ _RESERVED_SQL = """
            COALESCE(SUM(MAX(l.qty_prepared - l.qty_delivered, 0)), 0) AS res
       FROM mr_lines l JOIN material_requests m ON m.id = l.mr_id
      WHERE l.item_id IS NOT NULL
-       AND l.status IN ('Preparing','Ready','Partially Delivered')
+       AND l.status IN ('Preparing','Partial Marked','Ready','Partially Delivered')
        AND m.status <> 'Cancelled'
 """
 

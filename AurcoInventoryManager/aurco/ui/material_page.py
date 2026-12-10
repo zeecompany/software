@@ -962,7 +962,10 @@ class MaterialPage(QWidget):
 
         self.t_lines = W.DataTable()
         self.t_lines.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.t_lines.doubleClicked.connect(self.set_prepared)
+        self.t_lines.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        self.t_lines.cellDoubleClicked.connect(
+            lambda row, col: self.set_prepared() if col != 6 else None)
+        self.t_lines.itemChanged.connect(self._available_stock_edited)
         self.t_lines.setContextMenuPolicy(Qt.CustomContextMenu)
         self.t_lines.customContextMenuRequested.connect(self._menu_lines)
         bv.addWidget(self.t_lines, 1)
@@ -1073,16 +1076,97 @@ class MaterialPage(QWidget):
                          round(l["available"], 2), round(l["qty_prepared"], 2),
                          round(l["qty_delivered"], 2), round(l["pending"], 2),
                          round(l["short"], 2), l["avail_status"], l["status"],
-                         l["pr_no"], l["dn_no"], l["prepared_by"] or "", l["remarks"]])
-        self.t_lines.fill(["Line", "Item Code", "Description", "UOM", "Requested", "In Stock",
-                           "Available", "Prepared", "Delivered", "Pending", "Short By",
-                           "Availability", "Fulfilment", "PR / MR No.", "DN No.", "Prepared By",
-                           "Remarks"], rows)
+                         l["pr_no"], l["dn_no"], l["prepared_by"] or "", l["remarks"], l["id"]])
+        self.t_lines.blockSignals(True)
+        try:
+            self.t_lines.fill(["Line", "Item Code", "Description", "UOM", "Requested", "In Stock",
+                               "Available Stock", "Prepared", "Delivered", "Pending", "Short By",
+                               "Availability", "Fulfilment", "PR / MR No.", "DN No.", "Prepared By",
+                               "Remarks", "Line ID"], rows)
+            self.t_lines.setColumnHidden(17, True)
+            for row in range(self.t_lines.rowCount()):
+                for col in range(self.t_lines.columnCount()):
+                    cell = self.t_lines.item(row, col)
+                    if not cell:
+                        continue
+                    if col == 6:
+                        cell.setFlags(cell.flags() | Qt.ItemIsEditable)
+                        cell.setData(Qt.UserRole, int(self.t_lines.item(row, 17).text()))
+                        cell.setToolTip("Double-click to correct Available Stock. A stock adjustment will be posted.")
+                    else:
+                        cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
+        finally:
+            self.t_lines.blockSignals(False)
         _paint(self.t_lines, 11, M.AVAIL_COLORS)
         _paint(self.t_lines, 12, M.FULFIL_COLORS)
         self.lbl_mr.setText(
             f"{mr['mr_no']}  ·  {mr['project_id'] or mr['site'] or '-'}  ·  "
             f"requested by {mr['requested_by'] or '-'}  ·  status: {mr['status']}")
+
+    def _available_stock_edited(self, cell):
+        if cell.column() != 6:
+            return
+        line_id = cell.data(Qt.UserRole)
+        if not line_id:
+            return
+        try:
+            typed = float(cell.text().replace(",", "").strip())
+            if not math.isfinite(typed) or typed < 0 or typed > 1e9:
+                raise ValueError()
+        except ValueError:
+            W.error_box(self, "Enter a valid non-negative Available Stock quantity.")
+            self._load_lines(force=True)
+            return
+        line = next((l for l in getattr(self, "lines", []) if l["id"] == line_id), None)
+        if not line or not line.get("item_id"):
+            W.error_box(self, "Link this line to an Item Master item before updating stock.")
+            self._load_lines(force=True)
+            return
+        session = getattr(self.window(), "session", None)
+        if session is not None and hasattr(session, "can") and not session.can("adjustments"):
+            W.error_box(self, "Your role is not allowed to post stock adjustments.")
+            self._load_lines(force=True)
+            return
+        try:
+            snap = M.pr_stock_snapshot(self.db, line_id)
+            if (snap["on_hand"] != line["on_hand"] or snap["other_reserved"] != line["reserved"]
+                    or snap["own_reserved"] != line["ready_qty"]):
+                raise S.StockError("Stock or reservations changed. The request will refresh; please try again.")
+            if abs(typed - snap["available"]) < 1e-9:
+                self._load_lines(force=True)
+                return
+            if typed + 1e-9 < snap["own_reserved"]:
+                raise S.StockError(f"This line already has {snap['own_reserved']:g} prepared. "
+                                   "Unprepare it before reducing availability below that amount.")
+        except S.StockError as exc:
+            W.error_box(self, str(exc))
+            self._load_lines(force=True)
+            return
+        reason, ok = QInputDialog.getText(self, "Stock adjustment reason",
+            "Reason for correcting Available Stock (required):")
+        if not ok or not reason.strip():
+            self._load_lines(force=True)
+            return
+        target = typed + snap["other_reserved"]
+        if not W.confirm(self, f"Update {snap['code']} Available Stock from {snap['available']:g} to {typed:g}?\n\n"
+                               f"Other reservations: {snap['other_reserved']:g}\n"
+                               f"Total on-hand stock: {snap['on_hand']:g} → {target:g}\n\n"
+                               "This posts an inventory adjustment affecting every request, not just this PR. "
+                               "For newly received goods, use Receive Stock instead.",
+                         "Confirm stock adjustment"):
+            self._load_lines(force=True)
+            return
+        try:
+            doc_no = M.update_pr_available_stock(self.db, line_id, typed, reason, snap)
+        except Exception as exc:
+            W.error_box(self, f"Could not update stock: {exc}")
+            self._load_lines(force=True)
+            return
+        self.reload()
+        self._load_lines(force=True)
+        self.dataChanged.emit()
+        if doc_no:
+            W.toast(self, f"Stock adjustment {doc_no} posted; availability refreshed.")
 
     def _sel_line(self) -> dict | None:
         r = self.t_lines.currentRow()
