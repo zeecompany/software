@@ -9,6 +9,7 @@ Three tabs:
 from __future__ import annotations
 
 import datetime as _dt
+import math
 import re
 from pathlib import Path
 
@@ -244,6 +245,86 @@ class BulkCreateItemsDialog(QDialog):
                 self.db, [l["id"] for l in self.lines], overrides)
         except Exception as exc:  # noqa: BLE001
             W.error_box(self, f"Could not add the items.\n\n{exc}")
+            return
+        self.accept()
+
+
+
+class ReceiveRequestStockDialog(QDialog):
+    """Receive actual stock against selected linked request lines as a GRN."""
+
+    def __init__(self, db: Database, mr: dict, lines: list[dict], parent=None):
+        super().__init__(parent)
+        self.db, self.mr, self.lines = db, mr, lines
+        self.receipt_no = None
+        self.setWindowTitle("Receive stock against " + mr["mr_no"])
+        self.resize(900, 530)
+        v = QVBoxLayout(self)
+        note = QLabel("Enter quantities physically received. This creates a finalized Goods "
+                      "Receipt and increases stock; it does not prepare or deliver the request. "
+                      "Leave a quantity at zero to skip that line.")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        form = QFormLayout()
+        self.date = date_edit()
+        self.supplier = W.combo([""] + lookup(db, "suppliers"), editable=True)
+        self.warehouse = W.combo([""] + lookup(db, "warehouses"), editable=True)
+        self.reference = QLineEdit(mr["mr_no"])
+        self.received_by = QLineEdit()
+        for label, widget in (("Receipt date", self.date), ("Supplier", self.supplier),
+                              ("Warehouse", self.warehouse), ("Reference", self.reference),
+                              ("Received by", self.received_by)):
+            form.addRow(label, widget)
+        v.addLayout(form)
+        self.table = QTableWidget(len(lines), 6)
+        self.table.setHorizontalHeaderLabels(["Item code", "Description", "UOM", "Pending", "Receive qty", "Unit cost"])
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        for row, line in enumerate(lines):
+            vals = [line.get("item_code", ""), line.get("description", ""), line.get("uom", ""),
+                    f"{float(line.get('pending') or 0):g}", "0", "0"]
+            for col, val in enumerate(vals):
+                cell = QTableWidgetItem(str(val))
+                if col < 4:
+                    cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
+                self.table.setItem(row, col, cell)
+        v.addWidget(self.table, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Receive stock (create GRN)")
+        bb.accepted.connect(self._post)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+
+    def _post(self):
+        posting = []
+        for row, line in enumerate(self.lines):
+            try:
+                qty = float(self.table.item(row, 4).text().replace(",", "").strip())
+                cost = float(self.table.item(row, 5).text().replace(",", "").strip())
+                if not math.isfinite(qty) or not math.isfinite(cost) or qty < 0 or cost < 0:
+                    raise ValueError()
+            except ValueError:
+                W.error_box(self, f"Row {row + 1}: enter valid non-negative numbers for quantity and cost.")
+                return
+            if qty:
+                posting.append(S.Line(item_id=line["item_id"], qty=qty, unit_cost=cost,
+                                      pr_no=line.get("pr_no") or "",
+                                      remarks=f"Against {self.mr['mr_no']}"))
+        if not posting:
+            W.error_box(self, "Enter a quantity greater than zero for at least one item.")
+            return
+        if not W.confirm(self, f"Receive {len(posting)} line(s) into stock?\n\n"
+                              "A finalized Goods Receipt will be created. This does not deliver the request."):
+            return
+        h = S.DocHeader(doc_type="GRN", doc_date=iso(self.date),
+                        supplier=self.supplier.currentText().strip(),
+                        warehouse=self.warehouse.currentText().strip(),
+                        reference=self.reference.text().strip(),
+                        received_by=self.received_by.text().strip(),
+                        remarks=f"Received against {self.mr['mr_no']}")
+        try:
+            self.receipt_no = S.post_receipt(self.db, h, posting)
+        except Exception as exc:
+            W.error_box(self, f"Could not receive stock: {exc}")
             return
         self.accept()
 
@@ -862,6 +943,8 @@ class MaterialPage(QWidget):
                                tip="Add the selected line(s) to the Item Master and "
                                    "enter their opening balance.\nSelect nothing to "
                                    "add every unlinked line of the request."))
+        act.addWidget(W.button("📥  Receive Stock", slot=self.receive_stock,
+                               tip="Receive selected linked items into stock with a Goods Receipt."))
         act.addWidget(W.button("⚙  Process", "Accent", self.process_lines,
                                tip="Move the selected line(s) to Ready to Deliver.\n"
                                    "Uses the quantity you already marked, or "
@@ -1074,6 +1157,31 @@ class MaterialPage(QWidget):
         self._load_lines()
         self.dataChanged.emit()
         W.toast(self, f"{ln['item_code']}: {val:g} prepared.")
+
+    def receive_stock(self):
+        mr = self._sel_request()
+        if not mr:
+            W.error_box(self, "Select a request and its item lines first.")
+            return
+        lines = self._sel_lines()
+        if not lines:
+            W.error_box(self, "Select one or more request lines to receive stock.")
+            return
+        if any(not line.get("item_id") for line in lines):
+            W.error_box(self, "Link or add each selected line to the Item Master before receiving stock.")
+            return
+        if mr.get("status") == M.CANCELLED or any(line.get("status") == M.CANCELLED for line in lines):
+            W.error_box(self, "Restore cancelled requests or lines before receiving stock against them.")
+            return
+        dialog = ReceiveRequestStockDialog(self.db, mr, lines, self)
+        if dialog.exec() != QDialog.Accepted or not dialog.receipt_no:
+            return
+        self.reload()
+        self._load_lines(force=True)
+        self.dataChanged.emit()
+        W.info_box(self, f"Goods Receipt {dialog.receipt_no} finalized and stock increased.\n\n"
+                         "Review availability, then prepare the required quantities for delivery.",
+                   "Stock received")
 
     def link_item(self):
         ln = self._sel_line()
@@ -1380,6 +1488,14 @@ class MaterialPage(QWidget):
             r.setdefault("department", mr.get("department", ""))
             r.setdefault("requested_by", mr.get("requested_by", ""))
             r["mr_project"] = r.get("mr_project") or mr.get("project_id", "")
+        destinations = {str(r.get("mr_project") or r.get("site") or "").strip()
+                        for r in ready if r.get("mr_project") or r.get("site")}
+        if len(destinations) > 1 and not W.confirm(
+                self, "The selected lines belong to different projects/sites:\n  "
+                      + "\n  ".join(sorted(destinations))
+                      + "\n\nOne Delivery Note has one destination. Continue only if this is intentional.",
+                "Mixed destinations"):
+            return
         dlg = DeliverDialog(self.db, ready, self)
         if dlg.exec() != QDialog.Accepted:
             return
@@ -1462,6 +1578,7 @@ class MaterialPage(QWidget):
         m.addAction("🔗  Link to Item", self.link_item)
         m.addAction("🌐  Search on Google", self.google_item_lookup)
         m.addAction("➕  Add Selected to Item Master...", self.create_item)
+        m.addAction("📥  Receive Stock...", self.receive_stock)
         m.addAction("📜  Movement History", self._line_history)
         m.addSeparator()
         m.addAction("♻  Restore Line", self.restore_line)
@@ -1647,10 +1764,11 @@ class MaterialPage(QWidget):
                  r["description"], r["uom"], round(r["qty_requested"], 2),
                  round(r["qty_prepared"], 2), round(r["qty_delivered"], 2),
                  round(r["qty_ready"], 2), r["pr_no"], r["requested_by"],
-                 r["prepared_by"] or "", r["status"]] for r in self.ready]
+                 r["prepared_by"] or "", r["status"], r["id"]] for r in self.ready]
         self.t_ready.fill(["MR Number", "Date", "Project / Site", "Item Code", "Description",
                            "UOM", "Requested", "Prepared", "Delivered", "Ready to Deliver",
-                           "PR / MR No.", "Requested By", "Prepared By", "Status"], rows)
+                           "PR / MR No.", "Requested By", "Prepared By", "Status", "Line ID"], rows)
+        self.t_ready.setColumnHidden(14, True)
         _paint(self.t_ready, 13, M.FULFIL_COLORS)
         qty = sum(r["qty_ready"] for r in self.ready)
         projects = len({(r["mr_project"] or r["site"]) for r in self.ready})
@@ -1662,9 +1780,9 @@ class MaterialPage(QWidget):
             f"<span style='color:{W.AMBER}'>awaiting Delivery Note</span>")
 
     def _sel_ready(self) -> list[dict]:
-        keys = {(self.t_ready.item(i.row(), 0).text(), self.t_ready.item(i.row(), 3).text())
-                for i in self.t_ready.selectedIndexes()}
-        return [r for r in self.ready if (r["mr_no"], r["item_code"]) in keys]
+        ids = {int(self.t_ready.item(i.row(), 14).text())
+               for i in self.t_ready.selectedIndexes() if self.t_ready.item(i.row(), 14)}
+        return [r for r in self.ready if r["id"] in ids]
 
     def make_dn(self):
         self._deliver(self._sel_ready(),

@@ -1,6 +1,6 @@
 # AURCO INVENTORY MANAGER — User & Build Guide
 
-**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.26
+**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.27
 **Platform:** Windows Desktop (.EXE) · offline · local-first · SQLite
 
 ---
@@ -228,6 +228,9 @@ warehouse, location, rack and stock status.
 ---
 
 ## 3a. Material Requests — project asks, warehouse answers  (Ctrl+M)
+
+**Receive stock from a request:** In Requests & Preparation, select one or more linked item lines and choose **Receive Stock**. Enter the physically received quantities and optional cost, supplier, warehouse and receiver; confirm to create a finalized Goods Receipt (GRN) and update the stock ledger. Zero quantities are skipped. Link unknown items to the Item Master first. Receiving does not prepare or deliver the request: review availability and use Prepare / Process before making a Delivery Note. Ready-list selections use the individual request line, including when item codes repeat. A warning appears when a Delivery Note combines different projects or sites.
+
 
 The complete pipeline from a project's request list to the Delivery Note:
 

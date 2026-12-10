@@ -1,0 +1,13 @@
+AURCO Inventory Manager v2.28.27 — software v 51
+
+Changed:
+  AurcoInventoryManager/aurco/ui/material_page.py — receive stock against MR lines, ready selection and mixed-destination warning
+  AurcoInventoryManager/aurco/ui/user_manual.py — updated Material Request workflow
+  AurcoInventoryManager/docs/USER_GUIDE.md — updated workflow and version
+  AurcoInventoryManager/aurco/core/config.py — version
+  AurcoInventoryManager/packaging/installer.iss — version
+  AurcoInventoryManager/packaging/version_info.txt — version
+  AurcoInventoryManager/requirements.txt — pypdf compatibility bound
+  AurcoInventoryManager/tests/run_tests.py — regression coverage
+New:
+  AurcoInventoryManager/release_notes_v2.28.27.md

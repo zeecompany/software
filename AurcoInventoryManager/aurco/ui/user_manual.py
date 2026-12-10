@@ -148,6 +148,15 @@ correctly and the ledger stays reconcilable.</p>
 rather than creating a duplicate, and never overwrites that item's stock. The
 dialog warns you before you save.</p>
 
+<h3>Receive stock from a request</h3>
+<p>In Requests &amp; Preparation, select linked item lines and press <b>Receive Stock</b>.
+Enter the quantities physically received and optional cost, supplier, warehouse and receiver.
+Confirm to create a finalized Goods Receipt and update the stock ledger. Zero quantities are
+skipped. Link unknown lines to the Item Master first. Receiving does not prepare or deliver
+material: review availability, then Prepare and Process. The Ready list selects individual
+request lines even when item codes repeat, and warns before combining different sites on one
+Delivery Note.</p>
+
 <h3>Statuses — Preparing vs Partial Marked</h3>
 <p>When a line is only <i>partly</i> prepared, AURCO tells you <b>why</b>:</p>
 <table border='1' cellpadding='6' cellspacing='0' width='100%'>

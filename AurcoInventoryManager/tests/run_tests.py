@@ -5039,6 +5039,44 @@ def main() -> int:
                                        _cols, _rows))
     check(Path(_xls).exists(), "the portacabin matrix exports to Excel")
 
+    # ------------------------------------------------ MR stock receipt
+    section("Receive stock from Material Requests and safe ready selection")
+    from aurco.ui.material_page import ReceiveRequestStockDialog, MaterialPage as _MRPage
+    _root_mr, _db_mr = fresh("MR_RECEIVE")
+    _item = S.save_item(_db_mr, {"code": "RCV-1", "description": "Receive test", "uom": "PCS"})
+    _src = [{"item_code": "RCV-1", "description": "Receive test", "uom": "PCS", "qty": 5, "pr_no": "PR1"},
+            {"item_code": "RCV-1", "description": "Receive test", "uom": "PCS", "qty": 4, "pr_no": "PR2"}]
+    _mrno = M.save_request(_db_mr, {"project_id": "SITE1"}, M.enrich(_db_mr, _src))
+    _mrid = _db_mr.scalar("SELECT id FROM material_requests WHERE mr_no=?", (_mrno,))
+    _mr = dict(_db_mr.one("SELECT * FROM material_requests WHERE id=?", (_mrid,)))
+    _lines = M.request_lines(_db_mr, _mrid)
+    _dlg = ReceiveRequestStockDialog(_db_mr, _mr, _lines)
+    _dlg._post()
+    check(not _dlg.receipt_no and _db_mr.scalar("SELECT balance FROM items WHERE id=?", (_item,)) == 0,
+          "empty receipt does not change stock")
+    _dlg.table.item(0, 4).setText("nan")
+    _dlg._post()
+    check(not _dlg.receipt_no, "non-finite receipt quantity is rejected")
+    _dlg.table.item(0, 4).setText("5")
+    _dlg.table.item(1, 4).setText("4")
+    _dlg.table.item(0, 5).setText("2")
+    _dlg._post()
+    check(bool(_dlg.receipt_no) and _db_mr.scalar("SELECT balance FROM items WHERE id=?", (_item,)) == 9,
+          "receipt posts the selected quantities to stock")
+    check(_db_mr.scalar("SELECT status FROM documents WHERE doc_no=?", (_dlg.receipt_no,)) == "FINAL"
+          and _db_mr.scalar("SELECT count(*) FROM stock_ledger WHERE doc_no=?", (_dlg.receipt_no,)) == 2,
+          "receipt is a finalized GRN with ledger entries")
+    check(all(l["qty_delivered"] == 0 and l["qty_prepared"] == 0 for l in M.request_lines(_db_mr, _mrid)),
+          "receiving stock does not prepare or deliver the request")
+    M.process_lines(_db_mr, [l["id"] for l in _lines])
+    _page_mr = _MRPage(_db_mr)
+    _page_mr._load_ready()
+    _page_mr.t_ready.selectRow(0)
+    check(len(_page_mr._sel_ready()) == 1, "ready selection distinguishes duplicate item codes")
+    _selected_id = _page_mr._sel_ready()[0]["id"]
+    check(_selected_id in {l["id"] for l in _lines}, "ready selection resolves to the selected line ID")
+
+
     print("\n" + "=" * 60)
     if FAILURES:
         print(f"FAILED {len(FAILURES)} / {PASSES + len(FAILURES)} checks:")
