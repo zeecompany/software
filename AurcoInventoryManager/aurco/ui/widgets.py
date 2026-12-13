@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDial
                                QDialogButtonBox, QFrame, QGraphicsDropShadowEffect, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QPushButton,
-                               QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
 # --------------------------------------------------------------- palette
@@ -874,6 +874,9 @@ def info_box(parent: QWidget, text: str, title: str = "AURCO Inventory Manager")
 def button(text: str, kind: str = "", slot: Callable | None = None, tip: str = "",
            shortcut: str = "") -> QPushButton:
     b = QPushButton(text)
+    b.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+    if text and not tip:
+        b.setToolTip(text.replace("&&", "&"))
     if kind:
         b.setObjectName(kind)
     if slot:
@@ -884,6 +887,24 @@ def button(text: str, kind: str = "", slot: Callable | None = None, tip: str = "
         b.setShortcut(QKeySequence(shortcut))
     b.setCursor(Qt.PointingHandCursor)
     return b
+
+
+
+def horizontal_actions(layout: QHBoxLayout) -> QScrollArea:
+    """Keep crowded action buttons readable, with horizontal scrolling if needed."""
+    content = QWidget()
+    content.setLayout(layout)
+    layout.setContentsMargins(0, 0, 0, 0)
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.NoFrame)
+    scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+    scroll.setWidget(content)
+    scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+    scroll.setFixedHeight(max(42, content.sizeHint().height() +
+                              scroll.horizontalScrollBar().sizeHint().height() + 4))
+    return scroll
 
 
 def combo(items: Sequence[str], editable: bool = False, current: str = "") -> QComboBox:

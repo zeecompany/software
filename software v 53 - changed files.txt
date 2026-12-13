@@ -1,0 +1,14 @@
+AURCO Inventory Manager v2.28.29 — software v 53
+
+Changed:
+  AurcoInventoryManager/aurco/ui/material_page.py — picking-list DN file and clipboard attachments, scrollable action bars, clean picking-list exports
+  AurcoInventoryManager/aurco/ui/widgets.py — shared readable action buttons and horizontal action bar
+  AurcoInventoryManager/aurco/ui/main_window.py — scrollable application pages
+  AurcoInventoryManager/aurco/ui/user_manual.py — updated workflow
+  AurcoInventoryManager/docs/USER_GUIDE.md — updated workflow and version
+  AurcoInventoryManager/aurco/core/config.py — version
+  AurcoInventoryManager/packaging/installer.iss — version
+  AurcoInventoryManager/packaging/version_info.txt — version
+  AurcoInventoryManager/tests/run_tests.py — regression tests
+New:
+  AurcoInventoryManager/release_notes_v2.28.29.md

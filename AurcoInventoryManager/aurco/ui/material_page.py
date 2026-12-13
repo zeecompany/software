@@ -19,7 +19,7 @@ from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontDatabase,
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog,
-                               QLabel, QLineEdit, QMenu, QPlainTextEdit, QSplitter, QTabWidget,
+                               QLabel, QLineEdit, QMenu, QPlainTextEdit, QScrollArea, QSplitter, QTabWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
@@ -27,7 +27,8 @@ from ..core import documents as D, importer, material as M
 from ..core import services as S
 from ..core.database import Database
 from . import widgets as W
-from .common import GoogleResultsDialog, ItemPicker, ShareBar, date_edit, iso, lookup
+from .common import (GoogleResultsDialog, ItemPicker, ShareBar, clipboard_attachment_entries,
+                     date_edit, iso, lookup, store_attachment_file)
 
 CHECK_COLS = ["Line", "Item Code", "Description", "UOM", "Requested", "In Stock", "Reserved",
               "Available", "Can Supply", "Short By", "Availability", "PR / MR No.", "Project",
@@ -958,7 +959,7 @@ class MaterialPage(QWidget):
                                slot=lambda: self.t_lines.selectAll()))
         act.addWidget(W.button("📄  Request PDF", slot=self.request_pdf))
         act.addStretch(1)
-        bv.addLayout(act)
+        bv.addWidget(W.horizontal_actions(act))
 
         self.t_lines = W.DataTable()
         self.t_lines.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -1586,17 +1587,44 @@ class MaterialPage(QWidget):
         try:
             dn = M.deliver_lines(self.db, [r["id"] for r in ready], dlg.header())
         except S.StockError as exc:
+            dlg.discard_pending()
             W.error_box(self, str(exc))
             return
-        doc = self.db.one("SELECT id FROM documents WHERE doc_type='DN' AND doc_no=?",
+        # Stock has already been posted. Never report a later attachment/PDF
+        # error as a failed delivery: retrying would create a second DN.
+        attachment_error = None
+        try:
+            dlg.register_attachments(dn)
+        except Exception as exc:
+            attachment_error = str(exc)
+        doc = self.db.one("SELECT * FROM documents WHERE doc_type='DN' AND doc_no=?",
                           (dn,))
-        self.last_file = D.document_pdf(self.db, doc["id"]) if doc else None
+        self.last_file = None
+        pdf_error = None
+        try:
+            if doc:
+                self.last_file = D.document_pdf(self.db, doc["id"])
+                D.one_file_per_document(self.db, doc, keep_path=self.last_file)
+        except Exception as exc:
+            pdf_error = str(exc)
         self.reload()
         self._load_lines(force=True)
         if hasattr(self, "t_ready"):
             self._load_ready()
         self.dataChanged.emit()
         W.toast(self, f"Delivery Note {dn} created — stock deducted.")
+        if attachment_error or pdf_error:
+            detail = []
+            if attachment_error:
+                detail.append("Pictures could not be filed: " + attachment_error +
+                              "\nPending copies remain at: " +
+                              ", ".join(str(a["file_path"]) for a in dlg.attachments))
+            if pdf_error:
+                detail.append("PDF could not be generated: " + pdf_error)
+            W.error_box(self, f"Delivery Note {dn} was created and stock was deducted. "
+                              "Do not create it again. Open the existing DN in Documents "
+                              "to manage attachments or regenerate its PDF.\n\n" + "\n\n".join(detail))
+            return
         if self.last_file and W.confirm(
                 self, f"Delivery Note {dn} created and stock deducted.\n\n"
                       f"Saved as {self.last_file.name}\n\nOpen the PDF now?",
@@ -1831,7 +1859,7 @@ class MaterialPage(QWidget):
                                tip="Print the prepared material list for the store team"))
         act.addWidget(W.button("📊  Excel", slot=self.ready_excel))
         act.addStretch(1)
-        v.addLayout(act)
+        v.addWidget(W.horizontal_actions(act))
 
         self.t_ready = W.DataTable()
         self.t_ready.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -1923,7 +1951,7 @@ class MaterialPage(QWidget):
             W.error_box(self, "Nothing is prepared yet.")
             return
         self.last_file = D.report_pdf(self.db, "Ready for Delivery - Picking List",
-                                      self.t_ready.headers(), self.t_ready.all_rows())
+                                      self.t_ready.headers()[:-1], [row[:-1] for row in self.t_ready.all_rows()])
         D.open_path(self.last_file)
 
     def ready_excel(self):
@@ -1931,7 +1959,7 @@ class MaterialPage(QWidget):
             W.error_box(self, "Nothing is prepared yet.")
             return
         self.last_file = D.export_excel(self.db, "Ready for Delivery",
-                                        self.t_ready.headers(), self.t_ready.all_rows())
+                                        self.t_ready.headers()[:-1], [row[:-1] for row in self.t_ready.all_rows()])
         D.open_path(self.last_file)
 
     def _tab_changed(self, i: int):
@@ -1947,9 +1975,18 @@ class DeliverDialog(QDialog):
     def __init__(self, db: Database, lines: list[dict], parent=None):
         super().__init__(parent)
         self.db = db
+        self.attachments: list[dict] = []
         self.setWindowTitle("Create Delivery Note from prepared material")
         self.setMinimumWidth(560)
-        v = QVBoxLayout(self)
+        self.resize(680, 700)
+        outer = QVBoxLayout(self)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        body = QWidget()
+        v = QVBoxLayout(body)
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
         mrs = sorted({l["mr_no"] for l in lines})
         prs = sorted({l["pr_no"] for l in lines if l["pr_no"]})
         qty = sum(l["qty_ready"] for l in lines)
@@ -1987,11 +2024,83 @@ class DeliverDialog(QDialog):
         note.setWordWrap(True)
         note.setStyleSheet(f"color:{W.MUTED}; font-size:11px;")
         v.addWidget(note)
+        attachments = QHBoxLayout()
+        attachments.addWidget(W.button("📎  Add Pictures / Files", slot=self.add_pictures))
+        attachments.addWidget(W.button("📋  Paste from Clipboard", slot=self.paste_picture))
+        attachments.addWidget(W.button("✕  Clear Pictures", slot=self.clear_pictures))
+        attachments.addStretch(1)
+        v.addWidget(W.horizontal_actions(attachments))
+        self.attachment_label = QLabel("No pictures or files attached.")
+        self.attachment_label.setWordWrap(True)
+        v.addWidget(self.attachment_label)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("Create Delivery Note")
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
-        v.addWidget(bb)
+        outer.addWidget(bb)
+
+    def _attachment_summary(self):
+        names = [Path(str(a["file_path"])).name for a in self.attachments]
+        self.attachment_label.setText(
+            f"{len(names)} attachment(s): " + ", ".join(names) if names
+            else "No pictures or files attached.")
+
+    def add_pictures(self):
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Add pictures or supporting files", "",
+            "Pictures and PDF (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.webp *.pdf);;All files (*)")
+        for f in files:
+            try:
+                dest = store_attachment_file(f)
+                self.attachments.append({"file_path": str(dest), "source": "file", "page_order": 1})
+            except OSError as exc:
+                W.error_box(self, f"Could not add {Path(f).name}: {exc}")
+        self._attachment_summary()
+
+    def paste_picture(self):
+        try:
+            self.attachments.extend(clipboard_attachment_entries())
+        except (ValueError, OSError) as exc:
+            W.error_box(self, str(exc))
+        self._attachment_summary()
+
+    def discard_pending(self):
+        for entry in self.attachments:
+            D.discard_staging_attachment(self.db, entry["file_path"])
+        self.attachments = []
+        self._attachment_summary()
+
+    def clear_pictures(self):
+        self.discard_pending()
+
+    def reject(self):
+        self.discard_pending()
+        super().reject()
+
+    def register_attachments(self, dn: str):
+        # Copy first, commit database references together, then discard only
+        # managed staging copies. Never delete or move the user's originals.
+        copied = []
+        try:
+            for entry in self.attachments:
+                source = Path(entry["file_path"])
+                if not source.is_file():
+                    raise FileNotFoundError(f"Pending attachment not found: {source}")
+                final = D.store_document_attachment("DN", dn, source)
+                copied.append(final)
+                self.db.execute("INSERT INTO attachments(doc_type,doc_no,file_path,source,page_order) "
+                                "VALUES(?,?,?,?,?)", ("DN", dn, str(final),
+                                entry["source"], entry["page_order"]))
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            for path in copied:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise
+        self.discard_pending()
 
     def header(self) -> S.DocHeader:
         return S.DocHeader(

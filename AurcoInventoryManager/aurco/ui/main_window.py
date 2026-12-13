@@ -279,6 +279,7 @@ class MainWindow(QMainWindow):
         right.addWidget(self.stack, 1)
         db = self.db
         self.pages: dict[str, QWidget] = {}
+        self.page_scrollers: dict[str, QScrollArea] = {}
         self.page_dashboard = DashboardPage(db)
         self.page_items = ItemsPage(db)
         self.page_history = HistoryPage(db)
@@ -328,7 +329,12 @@ class MainWindow(QMainWindow):
                            ("Employee Master", self.page_employees),
                            ("Settings", self.page_settings)):
             self.pages[name] = page
-            self.stack.addWidget(page)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QScrollArea.NoFrame)
+            scroll.setWidget(page)
+            self.page_scrollers[name] = scroll
+            self.stack.addWidget(scroll)
 
         # ---- wiring
         self.page_dashboard.openItems.connect(self._open_items_status)
@@ -416,7 +422,7 @@ class MainWindow(QMainWindow):
             return
         if name not in self.pages:
             return
-        self.stack.setCurrentWidget(self.pages[name])
+        self.stack.setCurrentWidget(self.page_scrollers[name])
         b = self.nav_buttons.get(name)
         if b:
             b.setChecked(True)

@@ -148,6 +148,15 @@ correctly and the ledger stays reconcilable.</p>
 rather than creating a duplicate, and never overwrites that item's stock. The
 dialog warns you before you save.</p>
 
+<h3>Pictures on a picking-list Delivery Note</h3>
+<p>On Ready to Deliver, select lines and choose <b>Create Delivery Note from Selected</b>.
+In the DN dialog choose <b>Add Pictures / Files</b> or <b>Paste from Clipboard</b> to
+attach copied images or files. The dialog lists pending attachments and can clear them.
+Pictures are filed with the DN and added to its PDF when attachment merging is enabled in
+the DN layout. Cancelling leaves the original files and stock untouched.</p>
+<p>On narrow screens, scroll the action bars or application page to reach buttons that do
+not fit. Hover over shared action buttons for their label or help.</p>
+
 <h3>Edit Available Stock against a PR item</h3>
 <p>In Requests &amp; Preparation, double-click a linked line's <b>Available Stock</b>
 cell, enter the quantity available to that line, give a reason and confirm. This posts an

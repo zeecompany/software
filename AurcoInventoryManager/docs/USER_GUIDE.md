@@ -1,6 +1,6 @@
 # AURCO INVENTORY MANAGER — User & Build Guide
 
-**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.28
+**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.29
 **Platform:** Windows Desktop (.EXE) · offline · local-first · SQLite
 
 ---
@@ -228,6 +228,10 @@ warehouse, location, rack and stock status.
 ---
 
 ## 3a. Material Requests — project asks, warehouse answers  (Ctrl+M)
+
+**Pictures on a picking-list Delivery Note:** In Ready to Deliver, select the prepared lines and choose **Create Delivery Note from Selected**. In the DN dialog use **Add Pictures / Files** to select files or **Paste from Clipboard** to add a copied image or file. Review the list or clear it before creating the DN. Pictures are filed against the DN; they are appended to its PDF when the DN layout has attachment merging enabled. Cancelling the dialog does not alter stock or the original files.
+
+**Buttons on small screens:** Action bars and application pages can be scrolled when there is not enough room for all buttons. Hover over a shared action button to see its label or help.
 
 **Edit Available Stock:** In Requests & Preparation, double-click the **Available Stock** cell of a linked PR/MR item (or select it and start editing). Enter the available quantity for this line, supply a reason and confirm. The software posts a stock adjustment to the shared item inventory; it is not a private PR-only value. Other requests' reservations are preserved, and a line cannot be reduced below its own prepared quantity. Your role must permit stock adjustments. To record newly delivered goods with supplier details, use Receive Stock instead.
 

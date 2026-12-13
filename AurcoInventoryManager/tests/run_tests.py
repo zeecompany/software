@@ -5146,6 +5146,90 @@ def main() -> int:
           "invalid field input is rejected without changing stock")
 
 
+    # ----------------------------------- Picking-list DN pictures and buttons
+    section("Picking-list Delivery Note pictures and readable action buttons")
+    from aurco.ui.material_page import DeliverDialog as _Deliver
+    from PySide6.QtWidgets import QFileDialog as _FileDlg, QHBoxLayout as _HBox, QScrollArea as _Scroll
+    from PySide6.QtGui import QImage as _Image, QColor as _Color
+    from pypdf import PdfReader as _PdfReader
+    _png = Path("/tmp/aurco_picking_original.png")
+    _im = _Image(36, 36, _Image.Format_RGB32)
+    _im.fill(_Color("blue"))
+    _im.save(str(_png))
+    _ready_line = next(x for x in M.ready_lines(_rdb) if x["id"] == _lid2)
+    _original_picker = _FileDlg.getOpenFileNames
+    _FileDlg.getOpenFileNames = staticmethod(lambda *a, **k: ([str(_png)], ""))
+    try:
+        _cancel = _Deliver(_rdb, [_ready_line])
+        _cancel.add_pictures()
+        _staged = Path(_cancel.attachments[0]["file_path"])
+        check(_staged.exists() and _png.exists(), "file attachment is staged without moving the original")
+        _cancel.reject()
+        check(not _staged.exists() and _png.exists(), "cancelling removes the staging copy but preserves the original")
+        _orig_exec = _Deliver.exec
+        _orig_confirm = W.confirm
+        def _make_picking_dn(dlg):
+            dlg.add_pictures()
+            app.clipboard().setImage(_im)
+            dlg.paste_picture()
+            return QDialog.Accepted
+        _Deliver.exec = _make_picking_dn
+        W.confirm = lambda *args, **kwargs: True
+        try:
+            _p._deliver([dict(_ready_line)], "Select a line")
+        finally:
+            _Deliver.exec = _orig_exec
+            W.confirm = _orig_confirm
+    finally:
+        _FileDlg.getOpenFileNames = _original_picker
+    _dn29 = _rdb.scalar("SELECT dn_no FROM mr_lines WHERE id=?", (_lid2,))
+    _atts29 = _rdb.query("SELECT * FROM attachments WHERE doc_type='DN' AND doc_no=? ORDER BY page_order", (_dn29,))
+    check(bool(_dn29) and len(_atts29) == 2, "picking-list DN records both file and clipboard pictures")
+    check([a["source"] for a in _atts29] == ["file", "clipboard"] and all(Path(a["file_path"]).exists() for a in _atts29),
+          "DN pictures are filed under the document with their source and order")
+    _doc29 = _rdb.one("SELECT * FROM documents WHERE doc_type='DN' AND doc_no=?", (_dn29,))
+    _pdf29 = Path(_doc29["pdf_path"])
+    check(_pdf29.exists() and len(_PdfReader(str(_pdf29)).pages) >= 3,
+          "the official picking-list DN PDF includes both picture pages")
+    check(_png.exists(), "the user's original image is not deleted after filing")
+    _bad = _Deliver(_rdb, [_ready_line])
+    _bad.attachments = [{"file_path": "/tmp/nonexistent_aurco_picture", "source": "file", "page_order": 1}]
+    try:
+        _bad.register_attachments(_dn29)
+        _rejected_missing = False
+    except FileNotFoundError:
+        _rejected_missing = True
+    check(_rejected_missing and _rdb.scalar("SELECT count(*) FROM attachments WHERE doc_no=?", (_dn29,)) == 2,
+          "missing attachment is reported without changing existing attachment records")
+    M.process_lines(_rdb, [_lid1])
+    _next_ready = next(x for x in M.ready_lines(_rdb) if x["id"] == _lid1)
+    _old_exec, _old_register, _old_error = _Deliver.exec, _Deliver.register_attachments, W.error_box
+    _errors29 = []
+    _Deliver.exec = lambda dlg: QDialog.Accepted
+    def _failed_filing(dlg, no):
+        raise OSError("simulated attachment failure")
+    _Deliver.register_attachments = _failed_filing
+    W.error_box = lambda parent, text, *a, **k: _errors29.append(str(text))
+    try:
+        _p._deliver([dict(_next_ready)], "Select a line")
+    finally:
+        _Deliver.exec, _Deliver.register_attachments, W.error_box = _old_exec, _old_register, _old_error
+    check(bool(_errors29) and "was created and stock was deducted" in _errors29[0]
+          and "Do not create it again" in _errors29[0],
+          "attachment failure after posting clearly warns against duplicate delivery")
+    _bar = _HBox()
+    for _n in range(6):
+        _bar.addWidget(W.button("A deliberately long action button label"))
+    _scroll = W.horizontal_actions(_bar)
+    _scroll.resize(250, 65)
+    _scroll.show()
+    app.processEvents()
+    check(isinstance(_scroll, _Scroll) and _scroll.horizontalScrollBar().maximum() > 0,
+          "crowded action buttons scroll horizontally instead of being squeezed")
+    check(win.page_scrollers["Material Requests"].widget() is win.page_material,
+          "application pages are in scrollable viewports for smaller windows")
+
+
     print("\n" + "=" * 60)
     if FAILURES:
         print(f"FAILED {len(FAILURES)} / {PASSES + len(FAILURES)} checks:")
