@@ -148,6 +148,14 @@ correctly and the ledger stays reconcilable.</p>
 rather than creating a duplicate, and never overwrites that item's stock. The
 dialog warns you before you save.</p>
 
+<h3>A4 portrait requests and supporting-document labels</h3>
+<p>Material Request PDFs use portrait A4. Wide request tables are divided into labeled
+sections and item identifiers are repeated to match the sections without losing columns.
+Clipboard-pasted Delivery Note items appear in the supporting-document list as
+<b>Attachment No. 1</b>, <b>Attachment No. 2</b>, etc., based on their list position.
+Uploaded files keep their names; this is only a display label and does not rename stored
+files. Regenerate an existing DN PDF to apply the updated labels.</p>
+
 <h3>Pictures on a picking-list Delivery Note</h3>
 <p>On Ready to Deliver, select lines and choose <b>Create Delivery Note from Selected</b>.
 In the DN dialog choose <b>Add Pictures / Files</b> or <b>Paste from Clipboard</b> to

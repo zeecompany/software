@@ -1761,8 +1761,8 @@ class MaterialPage(QWidget):
             W.error_box(self, "Select a request first.")
             return
         self.last_file = D.export_excel(
-            self.db, f"Material Request {mr['mr_no']}", self.t_lines.headers(),
-            self.t_lines.all_rows())
+            self.db, f"Material Request {mr['mr_no']}", self.t_lines.headers()[:-1],
+            [row[:-1] for row in self.t_lines.all_rows()])
         W.toast(self, f"Saved: {self.last_file.name}")
         D.open_path(self.last_file)
 
@@ -1796,8 +1796,8 @@ class MaterialPage(QWidget):
         project = (mr["project_id"] or mr["site"] or "").strip()
         title = D.mr_title(mr["mr_no"], prs, project)
         self.last_file = D.material_check_pdf(
-            self.db, title, self.t_lines.headers(),
-            self.t_lines.all_rows(), stats=stats, header_pairs=pairs,
+            self.db, title, self.t_lines.headers()[:-1],
+            [row[:-1] for row in self.t_lines.all_rows()], stats=stats, header_pairs=pairs,
             out_path=D.mr_request_path(self.db, mr["mr_no"], prs, project))
         W.toast(self, f"Saved: {self.last_file.name}")
         D.open_path(self.last_file)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import datetime as _dt
 import hashlib
+import html
 import io
 import json
 import os
@@ -934,6 +935,17 @@ def _attachment_rows(db: Database, doc_type: str, doc_no: str):
     return rows
 
 
+
+def _attachment_display_name(doc_type: str, row: dict, position: int) -> str:
+    """Friendly DN labels are presentation-only; stored files remain untouched."""
+    if doc_type in ("DN", "GDN") and (row.get("source") or "").strip().lower() == "clipboard":
+        return f"Attachment No. {position}"
+    label = Path(row["file_path"]).name
+    if (row.get("source") or "").strip().lower() == "clipboard":
+        label += " (pasted)"
+    return label
+
+
 def _attachment_block(db: Database, doc_type: str, doc_no: str) -> list[Any]:
     """List the supporting documents attached to this document."""
     rows = _attachment_rows(db, doc_type, doc_no)
@@ -941,9 +953,7 @@ def _attachment_block(db: Database, doc_type: str, doc_no: str) -> list[Any]:
         return []
     data = []
     for i, r in enumerate(rows, 1):
-        label = Path(r["file_path"]).name
-        if (r["source"] or "").strip().lower() == "clipboard":
-            label += " (pasted)"
+        label = _attachment_display_name(doc_type, r, i)
         data.append([i, label, r["added_at"] or ""])
     return [Spacer(1, 3 * mm),
             Paragraph("<b>Supporting documents attached</b>", P_MD),
@@ -1598,8 +1608,9 @@ def _append_attachments(db: Database, doc_type: str, doc_no: str, pdf_path: Path
         return 0
 
     added = 0
-    for r in rows:
+    for position, r in enumerate(rows, 1):
         f = Path(r["file_path"])
+        label = _attachment_display_name(doc_type, r, position)
         if not f.exists():
             continue
         suffix = f.suffix.lower()
@@ -1611,7 +1622,7 @@ def _append_attachments(db: Database, doc_type: str, doc_no: str, pdf_path: Path
             elif suffix in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp"):
                 buf = io.BytesIO()
                 c = rl_canvas.Canvas(buf, pagesize=A4)
-                _attachment_caption(c, db, doc_no, f.name)
+                _attachment_caption(c, db, doc_no, label)
                 try:
                     img = ImageReader(str(f))
                     iw, ih = img.getSize()
@@ -1632,7 +1643,7 @@ def _append_attachments(db: Database, doc_type: str, doc_no: str, pdf_path: Path
             else:
                 buf = io.BytesIO()
                 c = rl_canvas.Canvas(buf, pagesize=A4)
-                _attachment_caption(c, db, doc_no, f.name)
+                _attachment_caption(c, db, doc_no, label)
                 c.setFont("Helvetica", 11)
                 c.drawCentredString(A4[0] / 2, A4[1] / 2 + 6 * mm,
                                     "This attachment cannot be embedded in the PDF.")
@@ -2759,7 +2770,7 @@ def _mr_grid(db: Database, cols: list[str], rows: list[list[Any]], widths,
     primary, accent = _brand_colors(db)
     head_style = ParagraphStyle("mrh", parent=P_SM, fontSize=font, leading=font * 1.28,
                                 textColor=colors.white, alignment=TA_CENTER)
-    head = [Paragraph(f"<b>{c}</b>", head_style) for c in cols]
+    head = [Paragraph(f"<b>{html.escape(str(c))}</b>", head_style) for c in cols]
 
     ncol = len(cols)
     numeric = [True] * ncol
@@ -2793,7 +2804,7 @@ def _mr_grid(db: Database, cols: list[str], rows: list[list[Any]], widths,
                 st = ParagraphStyle(f"m{c}", parent=P_SM, fontSize=font,
                                     leading=font * 1.28, alignment=TA_CENTER,
                                     textColor=colors.HexColor(fg))
-                line.append(Paragraph(f"<b>{txt}</b>", st))
+                line.append(Paragraph(f"<b>{html.escape(txt)}</b>", st))
                 continue
             colour = None
             if numeric[c] and _is_number(v):
@@ -2814,6 +2825,7 @@ def _mr_grid(db: Database, cols: list[str], rows: list[list[Any]], widths,
                 f"m{c}", parent=P_SM, fontSize=font, leading=font * 1.28,
                 alignment=TA_RIGHT if numeric[c] else TA_LEFT,
                 textColor=colors.HexColor(colour) if colour else colors.HexColor("#16202b"))
+            txt = html.escape(txt)
             if colour:
                 txt = f"<b>{txt}</b>"
             line.append(Paragraph(txt, st))
@@ -2882,7 +2894,8 @@ def material_check_pdf(db: Database, title: str, cols: list[str], rows: list[lis
                        stats: Sequence[tuple[str, str, str]] | None = None,
                        header_pairs: Sequence[tuple[str, Any]] | None = None,
                        out_path: str | Path | None = None,
-                       subtitle: str = "", legend: bool = True) -> Path:
+                       subtitle: str = "", legend: bool = True,
+                       portrait: bool = True) -> Path:
     """Print view for Material Request checking — styled like the app screen.
 
     Layout: letterhead · title · brand rule · request header block · KPI strip ·
@@ -2893,36 +2906,39 @@ def material_check_pdf(db: Database, title: str, cols: list[str], rows: list[lis
         f"{safe_name(title)}_{_dt.datetime.now():%Y%m%d_%H%M%S}.pdf")
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    land = len(cols) > 7
+    land = not portrait and len(cols) > 7
     page_w = (landscape(A4)[0] if land else A4[0]) - 24 * mm
     primary, accent = _brand_colors(db)
 
-    # proportional widths, with tight columns kept tight
-    sample = rows[:250]
-    weights = []
-    for i, c in enumerate(cols):
-        longest = len(str(c))
-        for r in sample:
-            if i < len(r):
-                longest = max(longest, min(44, len(str(r[i] if r[i] is not None else ""))))
-        weights.append(max(4.0, float(longest)))
-    total = sum(weights) or 1
-    widths = [max(13 * mm, page_w * w / total) for w in weights]
-    over = sum(widths) - page_w
-    if over > 0:
-        for i in sorted(range(len(widths)), key=lambda i: -widths[i]):
-            take = min(widths[i] - 13 * mm, over)
-            widths[i] -= take
-            over -= take
-            if over <= 0.1:
-                break
+    # Build width-limited bands, repeating identifying columns so no data is
+    # dropped and each subsequent table can still be matched to its PR line.
+    identifiers = [i for i, c in enumerate(cols)
+                   if str(c).strip().lower() in ("line", "item code")]
+    if portrait and len(cols) > 11:
+        remaining = [i for i in range(len(cols)) if i not in identifiers]
+        capacity = max(1, 11 - len(identifiers))
+        bands = [sorted(identifiers + remaining[i:i + capacity])
+                 for i in range(0, len(remaining), capacity)]
+    else:
+        bands = [list(range(len(cols)))]
 
-    fs = 7.1 if land else 7.7
-    if len(cols) > 13:
-        fs = 6.5
-
-    status_cols = {i for i, c in enumerate(cols)
-                   if str(c).strip().lower() in ("availability", "fulfilment", "status")}
+    def grid_for(indices):
+        band_cols = [cols[i] for i in indices]
+        band_rows = [[row[i] if i < len(row) else "" for i in indices] for row in rows]
+        weights = []
+        for i, col in enumerate(band_cols):
+            longest = len(str(col))
+            for row in band_rows[:250]:
+                longest = max(longest, min(35, len(str(row[i] or ""))))
+            weights.append(max(4.0, float(longest)))
+        # Reserve a usable minimum for each column and distribute the rest.
+        minimum = min(11 * mm, page_w / max(1, len(weights)))
+        remaining_width = max(0, page_w - minimum * len(weights))
+        total = sum(weights) or 1
+        widths = [minimum + remaining_width * w / total for w in weights]
+        status_cols = {i for i, c in enumerate(band_cols)
+                       if str(c).strip().lower() in ("availability", "fulfilment", "status")}
+        return _mr_grid(db, band_cols, band_rows, widths, 7.0 if portrait else 7.1, status_cols)
 
     story: list[Any] = [Paragraph(title, P_TITLE), _rule(primary, accent, page_w)]
     if subtitle:
@@ -2935,7 +2951,13 @@ def material_check_pdf(db: Database, title: str, cols: list[str], rows: list[lis
     if stats:
         story += [_mr_summary_strip(db, stats, page_w), Spacer(1, 4 * mm)]
     if rows:
-        story.append(_mr_grid(db, cols, rows, widths, fs, status_cols))
+        for band_no, indices in enumerate(bands, 1):
+            if len(bands) > 1:
+                story.append(Paragraph(f"<b>Item details — section {band_no} of {len(bands)}</b>", P_MD))
+                story.append(Spacer(1, 2 * mm))
+            story.append(grid_for(indices))
+            if band_no < len(bands):
+                story.append(Spacer(1, 4 * mm))
     else:
         story.append(Paragraph("<i>No request lines to display.</i>", P_MD))
 
@@ -2963,7 +2985,7 @@ def material_check_pdf(db: Database, title: str, cols: list[str], rows: list[lis
         story += [Spacer(1, 3.5 * mm), leg]
 
     _build_with_totals(out, story, land, db, "__default__",
-                       lambda total: _header_footer(db, "Material Request", True,
+                       lambda total: _header_footer(db, "Material Request", land,
                                                     total_pages=total))
     db.audit("EXPORTED", "MR-check", title, f"PDF -> {out.name}")
     return out
@@ -2984,7 +3006,7 @@ def issuance_report_pdf(db: Database, title: str, cols: list[str],
     out.parent.mkdir(parents=True, exist_ok=True)
     return material_check_pdf(db, title, cols, rows, stats=stats,
                               header_pairs=header_pairs, out_path=out,
-                              subtitle=subtitle, legend=False)
+                              subtitle=subtitle, legend=False, portrait=False)
 
 
 def issuance_receipt_pdf(idb, db: Database, issue_id: int,

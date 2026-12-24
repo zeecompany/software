@@ -1,6 +1,6 @@
 # AURCO INVENTORY MANAGER — User & Build Guide
 
-**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.29
+**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.30
 **Platform:** Windows Desktop (.EXE) · offline · local-first · SQLite
 
 ---
@@ -228,6 +228,11 @@ warehouse, location, rack and stock status.
 ---
 
 ## 3a. Material Requests — project asks, warehouse answers  (Ctrl+M)
+
+**A4 portrait Material Request PDF:** Material Request check and saved-request PDFs print on portrait A4. Wide tables are divided into labeled sections with the item identifiers repeated, so all columns remain present and can be matched across sections. Existing color-coded availability indicators are retained.
+
+**Clipboard pictures on Delivery Notes:** The supporting-document list shows pasted items as **Attachment No. 1**, **Attachment No. 2**, etc., according to their position in the list (including uploaded files). Uploaded files retain their filenames. This is a display label; stored files and original paths are not renamed. Regenerate an older Delivery Note PDF to see the updated labels.
+
 
 **Pictures on a picking-list Delivery Note:** In Ready to Deliver, select the prepared lines and choose **Create Delivery Note from Selected**. In the DN dialog use **Add Pictures / Files** to select files or **Paste from Clipboard** to add a copied image or file. Review the list or clear it before creating the DN. Pictures are filed against the DN; they are appended to its PDF when the DN layout has attachment merging enabled. Cancelling the dialog does not alter stock or the original files.
 

@@ -5230,6 +5230,56 @@ def main() -> int:
           "application pages are in scrollable viewports for smaller windows")
 
 
+    # ---------------------------------------- Portrait MR and DN attachment names
+    section("Portrait A4 Material Requests and numbered clipboard attachments")
+    from pypdf import PdfReader as _Reader54
+    _wide_cols = ["Line", "Item Code", "Description", "UOM", "Requested", "In Stock",
+                  "Available Stock", "Prepared", "Delivered", "Pending", "Short By",
+                  "Availability", "Fulfilment", "PR / MR No.", "DN No.", "Prepared By", "Remarks"]
+    _wide_rows = [[str(i), "CODE-001", "Bolt & washer <type A>", "PCS", "10", "9", "8",
+                   "7", "2", "8", "1", "Not Available", "Preparing", "001582", "DN-001",
+                   "Store user", f"Remark row {i}"] for i in range(1, 26)]
+    _wide_pdf = D.material_check_pdf(_rdb, "Portrait Material Request", _wide_cols, _wide_rows,
+                                      stats=[("Requested", "250.00", "#12283f")],
+                                      header_pairs=[("PR", "001582")])
+    _wide_pages = list(_Reader54(str(_wide_pdf)).pages)
+    _wide_text = "\n".join(p.extract_text() or "" for p in _wide_pages)
+    check(len(_wide_pages) >= 2 and all(abs(float(p.mediabox.width)-595.28)<1
+          and abs(float(p.mediabox.height)-841.89)<1 for p in _wide_pages),
+          "all wide multi-page MR report pages are portrait A4")
+    import pypdfium2 as _PdfBounds54
+    _render54 = _PdfBounds54.PdfDocument(str(_wide_pdf))
+    _within54 = True
+    for _pg54 in _render54:
+        _text54 = _pg54.get_textpage()
+        for _ci54 in range(_text54.count_chars()):
+            _x154, _y154, _x254, _y254 = _text54.get_charbox(_ci54)
+            if _x254 > _x154 and (_x154 < 0 or _x254 > _pg54.get_width()):
+                _within54 = False
+                break
+    _render54.close()
+    check(_within54, "portrait report text stays within the A4 page edges")
+    check("section 1 of 2" in _wide_text and "section 2 of 2" in _wide_text
+          and "Remark row 25" in _wide_text and "001582" in _wide_text,
+          "wide request prints all fields and last row across labeled sections")
+    check("Bolt & washer <type A>" in " ".join(_wide_text.split()) and "Not Available" in _wide_text,
+          "special characters and original status wording survive portrait printing")
+    _block = D._attachment_block(_rdb, "DN", _dn29)
+    _attachment_values = _block[-1]._cellvalues
+    check("Attachment No. 2" in str(_attachment_values) and "clipboard_" not in str(_attachment_values),
+          "supporting documents label pasted images by their attachment position")
+    check(_png.name in str(_attachment_values), "uploaded file name stays unchanged in the DN list")
+    _saved_att = [dict(a) for a in D._attachment_rows(_rdb, "DN", _dn29)]
+    check(all(Path(a["file_path"]).exists() for a in _saved_att),
+          "numbered labels do not rename or move existing attachment files")
+    check(D._attachment_display_name("DN", {"file_path": "clipboard_one.png", "source": "clipboard"}, 1) == "Attachment No. 1"
+          and D._attachment_display_name("DN", {"file_path": "clipboard_two.png", "source": "clipboard"}, 3) == "Attachment No. 3",
+          "clipboard labels use the same sequential numbers as the supporting-document list")
+    _regen = D.document_pdf(_rdb, _doc29["id"])
+    _txt54 = "\n".join(p.extract_text() or "" for p in _Reader54(str(_regen)).pages)
+    check("Attachment No. 2" in _txt54, "numbered clipboard label appears in the actual regenerated DN PDF")
+
+
     print("\n" + "=" * 60)
     if FAILURES:
         print(f"FAILED {len(FAILURES)} / {PASSES + len(FAILURES)} checks:")
