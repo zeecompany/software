@@ -149,8 +149,10 @@ rather than creating a duplicate, and never overwrites that item's stock. The
 dialog warns you before you save.</p>
 
 <h3>A4 portrait requests and supporting-document labels</h3>
-<p>Material Request PDFs use portrait A4. Wide request tables are divided into labeled
-sections and item identifiers are repeated to match the sections without losing columns.
+<p>Material Request PDFs use a single portrait A4 item table. Item names are colored to
+match the availability legend: green for full, amber for partial, red for not available,
+and purple for item not found. Other item details appear under the name, with status also
+printed in text. Long lists can continue to another page without a second item-details section.
 Clipboard-pasted Delivery Note items appear in the supporting-document list as
 <b>Attachment No. 1</b>, <b>Attachment No. 2</b>, etc., based on their list position.
 Uploaded files keep their names; this is only a display label and does not rename stored

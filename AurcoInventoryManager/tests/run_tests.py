@@ -5259,11 +5259,39 @@ def main() -> int:
                 break
     _render54.close()
     check(_within54, "portrait report text stays within the A4 page edges")
-    check("section 1 of 2" in _wide_text and "section 2 of 2" in _wide_text
-          and "Remark row 25" in _wide_text and "001582" in _wide_text,
-          "wide request prints all fields and last row across labeled sections")
+    check("section 1 of 2" not in _wide_text and "section 2 of 2" not in _wide_text
+          and "Remark row 25" in " ".join(_wide_text.split()) and "001582" in _wide_text,
+          "single-table request retains the last row and details without a second section")
     check("Bolt & washer <type A>" in " ".join(_wide_text.split()) and "Not Available" in _wide_text,
           "special characters and original status wording survive portrait printing")
+    from reportlab.lib import colors as _Colors55
+    _status55 = ["Full Available", "Partial Available", "Not Available", "Item Not Found"]
+    _colorrows55 = [[str(i+1), f"COLOR-{i}", f"Named item {i}", "PCS", 10, 8, 7, 6,
+                     1, 9, 2, status, "Preparing", "001582", "DN-001", "A", f"note {i}"]
+                    for i, status in enumerate(_status55)]
+    _cc55, _rr55 = D._mr_portrait_rows(_wide_cols, _colorrows55)
+    _desc55 = _cc55.index("Description")
+    _grid55 = D._mr_grid(_rdb, _cc55, _rr55, [500 / len(_cc55)] * len(_cc55), 7, set())
+    check(all(_grid55._cellvalues[i+1][_desc55].style.textColor == _Colors55.HexColor(D._MR_TINT[status][0])
+              for i, status in enumerate(_status55)),
+          "each item name uses the foreground color of its own availability legend")
+    check(all(any(cmd[0] == "BACKGROUND" and cmd[1] == (_desc55, i+1)
+                  and cmd[3] == _Colors55.HexColor(D._MR_TINT[status][1])
+                  for cmd in _grid55._bkgrndcmds) for i, status in enumerate(_status55)),
+          "each item name has the matching legend background")
+    check(all(_rr55[i][_desc55]["availability"] == status and
+              ("Remarks", f"note {i}") in _rr55[i][_desc55]["details"]
+              for i, status in enumerate(_status55)),
+          "each colored item retains its own status and secondary fields")
+    _no_status55 = D._mr_portrait_rows(["Line", "Description", "Remarks"], [[1, "Unknown item", "keep note"]])
+    check(_no_status55[1][0][1]["availability"] == ""
+          and ("Remarks", "keep note") in _no_status55[1][0][1]["details"],
+          "missing availability stays neutral and retains item details without inventing a status")
+    _pdf55 = D.material_check_pdf(_rdb, "All four availability colors", _wide_cols, _colorrows55)
+    _text55 = " ".join(" ".join(p.extract_text() or "" for p in _Reader54(str(_pdf55)).pages).split())
+    check(all(f"Named item {i}" in _text55 and f"note {i}" in _text55 for i in range(4))
+          and all(st in _text55 for st in _status55) and "section 2 of" not in _text55,
+          "printed request contains every item, status and note in one table")
     _block = D._attachment_block(_rdb, "DN", _dn29)
     _attachment_values = _block[-1]._cellvalues
     check("Attachment No. 2" in str(_attachment_values) and "clipboard_" not in str(_attachment_values),

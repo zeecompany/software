@@ -2760,6 +2760,33 @@ def _mr_summary_strip(db: Database, stats: Sequence[tuple[str, str, str]],
     return t
 
 
+
+def _mr_portrait_rows(cols: list[str], rows: list[list[Any]]):
+    """One compact table. Keep extra fields under the same item, never a second table."""
+    keys = [str(c).strip().lower() for c in cols]
+    try:
+        desc = next(i for i, key in enumerate(keys) if key in ("description", "item description", "item name"))
+    except StopIteration:
+        return None
+    availability = keys.index("availability") if "availability" in keys else None
+    # The core progress quantities remain visible as columns. Other source
+    # fields are retained as small, labeled details below each item's name.
+    priority = ("line", "item code", "description", "item description", "item name", "uom",
+                "requested", "available", "available stock", "prepared", "delivered",
+                "pending", "short by")
+    chosen = [i for i, key in enumerate(keys) if key in priority]
+    extras = [i for i in range(len(cols)) if i not in chosen]
+    out = []
+    for row in rows:
+        def val(i):
+            return row[i] if i < len(row) and row[i] is not None else ""
+        details = [(str(cols[i]), str(val(i))) for i in extras if str(val(i)).strip()]
+        status = str(val(availability)).strip() if availability is not None else ""
+        out.append([{"mr_name": str(val(i)), "availability": status, "details": details}
+                    if i == desc else val(i) for i in chosen])
+    return [cols[i] for i in chosen], out
+
+
 def _mr_grid(db: Database, cols: list[str], rows: list[list[Any]], widths,
              font: float, status_cols: dict[int, bool]) -> Table:
     """Item grid for MR documents: pill-tinted status cells, banded rows.
@@ -2768,7 +2795,7 @@ def _mr_grid(db: Database, cols: list[str], rows: list[list[Any]], widths,
     availability / fulfilment word that should print as a coloured pill.
     """
     primary, accent = _brand_colors(db)
-    head_style = ParagraphStyle("mrh", parent=P_SM, fontSize=font, leading=font * 1.28,
+    head_style = ParagraphStyle("mrh", parent=P_SM, fontSize=font * 0.87, leading=font * 1.12,
                                 textColor=colors.white, alignment=TA_CENTER)
     head = [Paragraph(f"<b>{html.escape(str(c))}</b>", head_style) for c in cols]
 
@@ -2797,6 +2824,23 @@ def _mr_grid(db: Database, cols: list[str], rows: list[list[Any]], widths,
         line = []
         for c in range(ncol):
             v = r[c] if c < len(r) else ""
+            if isinstance(v, dict) and "mr_name" in v:
+                status = v.get("availability", "")
+                fg, bg = _MR_TINT.get(status, ("#16202b", ""))
+                if bg and status in ("Full Available", "Partial Available", "Not Available", "Item Not Found"):
+                    tint_cmds.append(("BACKGROUND", (c, ri), (c, ri), colors.HexColor(bg)))
+                st = ParagraphStyle(f"mr_name{c}", parent=P_SM, fontSize=font,
+                                    leading=font * 1.28, alignment=TA_LEFT,
+                                    textColor=colors.HexColor(fg))
+                name = str(v["mr_name"]).replace("⚠", "").strip()
+                # The status is also printed as text, for legibility in grayscale.
+                details = " · ".join(f"{html.escape(k)}: {html.escape(value)}"
+                                     for k, value in v.get("details", []))
+                markup = f"<b>{html.escape(name)}</b>"
+                if details:
+                    markup += f"<br/><font size='{max(5.5, font - 0.6)}' color='#263544'>{details}</font>"
+                line.append(Paragraph(markup, st))
+                continue
             txt = "" if v is None else str(v)
             if c in status_cols and txt.strip():
                 fg, bg = _MR_TINT.get(txt.strip(), ("#12283f", "#eef1f4"))
@@ -2910,11 +2954,14 @@ def material_check_pdf(db: Database, title: str, cols: list[str], rows: list[lis
     page_w = (landscape(A4)[0] if land else A4[0]) - 24 * mm
     primary, accent = _brand_colors(db)
 
-    # Build width-limited bands, repeating identifying columns so no data is
-    # dropped and each subsequent table can still be matched to its PR line.
+    # For request reports, keep one table and show secondary fields inside
+    # the corresponding item cell. Non-MR reports retain their original layout.
+    compact = _mr_portrait_rows(cols, rows) if portrait and legend else None
+    if compact is not None:
+        cols, rows = compact
     identifiers = [i for i, c in enumerate(cols)
                    if str(c).strip().lower() in ("line", "item code")]
-    if portrait and len(cols) > 11:
+    if compact is None and portrait and len(cols) > 11:
         remaining = [i for i in range(len(cols)) if i not in identifiers]
         capacity = max(1, 11 - len(identifiers))
         bands = [sorted(identifiers + remaining[i:i + capacity])
@@ -2931,11 +2978,19 @@ def material_check_pdf(db: Database, title: str, cols: list[str], rows: list[lis
             for row in band_rows[:250]:
                 longest = max(longest, min(35, len(str(row[i] or ""))))
             weights.append(max(4.0, float(longest)))
-        # Reserve a usable minimum for each column and distribute the rest.
-        minimum = min(11 * mm, page_w / max(1, len(weights)))
-        remaining_width = max(0, page_w - minimum * len(weights))
-        total = sum(weights) or 1
-        widths = [minimum + remaining_width * w / total for w in weights]
+        if compact is not None:
+            # More room for colored names and their inline details; numeric
+            # columns stay narrow without forcing long descriptions to clip.
+            pref = {"line": 8, "item code": 23, "description": 55,
+                    "item description": 55, "item name": 55, "uom": 10}
+            ideal = [pref.get(str(c).strip().lower(), 15) for c in band_cols]
+            total = sum(ideal) or 1
+            widths = [page_w * x / total for x in ideal]
+        else:
+            minimum = min(11 * mm, page_w / max(1, len(weights)))
+            remaining_width = max(0, page_w - minimum * len(weights))
+            total = sum(weights) or 1
+            widths = [minimum + remaining_width * w / total for w in weights]
         status_cols = {i for i, c in enumerate(band_cols)
                        if str(c).strip().lower() in ("availability", "fulfilment", "status")}
         return _mr_grid(db, band_cols, band_rows, widths, 7.0 if portrait else 7.1, status_cols)

@@ -1,6 +1,6 @@
 # AURCO INVENTORY MANAGER — User & Build Guide
 
-**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.30
+**Brand:** AURCO  ·  **Created by:** Zain Shami  ·  **Version:** 2.28.31
 **Platform:** Windows Desktop (.EXE) · offline · local-first · SQLite
 
 ---
@@ -229,7 +229,7 @@ warehouse, location, rack and stock status.
 
 ## 3a. Material Requests — project asks, warehouse answers  (Ctrl+M)
 
-**A4 portrait Material Request PDF:** Material Request check and saved-request PDFs print on portrait A4. Wide tables are divided into labeled sections with the item identifiers repeated, so all columns remain present and can be matched across sections. Existing color-coded availability indicators are retained.
+**A4 portrait Material Request PDF:** Material Request check and saved-request PDFs use a single portrait A4 item table. Item names use the availability legend colors: green for Full Available, amber for Partial Available, red for Not Available and purple for Item Not Found. Extra fields are shown under their item name, and the status is also printed as text for grayscale printing. Long lists continue onto further pages without a second item-details section.
 
 **Clipboard pictures on Delivery Notes:** The supporting-document list shows pasted items as **Attachment No. 1**, **Attachment No. 2**, etc., according to their position in the list (including uploaded files). Uploaded files retain their filenames. This is a display label; stored files and original paths are not renamed. Regenerate an older Delivery Note PDF to see the updated labels.
 
